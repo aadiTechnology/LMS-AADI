@@ -14,6 +14,16 @@ import logo from "@/assets/aadi-logo.png";
 
 const BRAND = "Aadi Technology";
 
+// Policy links in the footer point to sections of the landing page.
+// Fill in the landing page address (e.g. "https://www.aaditechnology.com") to show them.
+// Each section on the landing page needs a matching id (id="terms", id="privacy", id="refund").
+const LANDING_URL: string = "";
+const POLICY_LINKS = [
+  { label: "Terms & Conditions", anchor: "terms" },
+  { label: "Privacy Policy", anchor: "privacy" },
+  { label: "Refund & Cancellation Policy", anchor: "refund" },
+];
+
 type PublicPackage = {
   slug: string;
   name: string;
@@ -84,6 +94,23 @@ function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
+      {LANDING_URL && (
+        <footer className="mx-auto max-w-5xl px-4 pb-8 text-center text-xs text-muted-foreground">
+          <nav className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+            {POLICY_LINKS.map((p) => (
+              <a
+                key={p.anchor}
+                href={`${LANDING_URL.replace(/\/+$/, "")}/#${p.anchor}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline-offset-2 hover:underline"
+              >
+                {p.label}
+              </a>
+            ))}
+          </nav>
+        </footer>
+      )}
     </div>
   );
 }
