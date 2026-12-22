@@ -360,6 +360,19 @@ async function fulfilOrder(orderId: number, payment: RzpPayment) {
       .returning();
     if (!order) return false; // already fulfilled
 
+    // The buyer's earlier unpaid attempts (cancelled / failed / abandoned) for this same package are removed,
+    // so the Transactions list shows only the one completed purchase. Paid and refunded orders are never touched.
+    await tx
+      .delete(orders)
+      .where(
+        and(
+          eq(orders.userId, order.userId),
+          eq(orders.packageId, order.packageId),
+          ne(orders.id, order.id),
+          inArray(orders.status, ["created", "failed"]),
+        ),
+      );
+
     const [pkg] = await tx.select().from(packages).where(eq(packages.id, order.packageId));
     const expiresAt = pkg?.accessDays ? new Date(Date.now() + pkg.accessDays * 86_400_000) : null;
     if (expiresAt) {
