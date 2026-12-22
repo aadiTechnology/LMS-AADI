@@ -175,7 +175,11 @@ function AuthBox({ slug }: { slug: string }) {
   const [step, setStep] = useState<SignupStep>("email");
   const [email, setEmail] = useState("");
   const [token, setToken] = useState("");
-  const [form, setForm] = useState({ firstName: "", lastName: "", mobileNumber: "", password: "", confirm: "" });
+  const [form, setForm] = useState({
+    firstName: "", lastName: "", mobileNumber: "",
+    gender: "", dateOfBirth: "", educationLevel: "", schoolCollege: "", yearOfStudy: "",
+    password: "", confirm: "",
+  });
   const [login, setLogin] = useState({ username: "", password: "" });
 
   // Opened from the emailed link (?verify=...): check it, then remove it from the address bar so it
@@ -253,7 +257,32 @@ function AuthBox({ slug }: { slug: string }) {
   const field = (key: keyof typeof form, label: string, type = "text", auto?: string) => (
     <div className="space-y-1">
       <Label htmlFor={key}>{label}</Label>
-      <Input id={key} type={type} autoComplete={auto} required value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+      <Input
+        id={key}
+        type={type}
+        autoComplete={auto}
+        required
+        {...(type === "date" ? { min: "1900-01-01", max: new Date().toISOString().slice(0, 10) } : {})}
+        value={form[key]}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+      />
+    </div>
+  );
+
+  // Same choices as the main registration form.
+  const choice = (key: keyof typeof form, label: string, options: string[], placeholder: string) => (
+    <div className="space-y-1">
+      <Label htmlFor={key}>{label}</Label>
+      <select
+        id={key}
+        required
+        value={form[key]}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <option value="" disabled>{placeholder}</option>
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
     </div>
   );
 
@@ -319,6 +348,14 @@ function AuthBox({ slug }: { slug: string }) {
                   {field("lastName", "Last name", "text", "family-name")}
                 </div>
                 {field("mobileNumber", "WhatsApp number", "tel", "tel")}
+                <div className="grid grid-cols-2 gap-3">
+                  {choice("gender", "Gender", ["Male", "Female", "Other", "Prefer not to say"], "Select")}
+                  {field("dateOfBirth", "Date of birth", "date", "bday")}
+                </div>
+                <p className="border-b pb-1 pt-2 text-sm font-semibold text-primary">Academic details</p>
+                {choice("educationLevel", "Education level", ["10th", "12th", "Diploma", "Graduate", "Postgraduate"], "Select your education level")}
+                {field("schoolCollege", "School / College name")}
+                {choice("yearOfStudy", "Year of study", ["1st Year", "2nd Year", "3rd Year", "4th Year", "Final Year", "Completed"], "Select your year of study")}
                 {field("password", "Create password (min 8 characters)", "password", "new-password")}
                 {field("confirm", "Confirm password", "password", "new-password")}
                 {error && <p className="text-sm text-destructive">{error}</p>}
@@ -376,7 +413,7 @@ function PayBox({ pkg }: { pkg: PublicPackage }) {
     setBusy(true);
     try {
       await loadRazorpayScript();
-      const order: CreatedOrder = await (await apiRequest("POST", "/api/checkout/orders", { slug: pkg.slug })).json();
+      const order: CreatedOrder = await (await apiRequest("POST", "/api/checkout/orders", { slug: pkg.slug, userId: user.id })).json();
       const rzp = new window.Razorpay!({
         key: order.keyId,
         amount: order.amount,

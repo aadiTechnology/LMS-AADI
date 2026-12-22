@@ -145,9 +145,24 @@ const emailLinkSchema = z.object({
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Invalid package.").max(80),
 });
 
+// Same choices as the main LMS registration form (client/src/pages/auth-page.tsx).
+const GENDERS = ["Male", "Female", "Other", "Prefer not to say"] as const;
+const EDUCATION_LEVELS = ["10th", "12th", "Diploma", "Graduate", "Postgraduate"] as const;
+const YEARS_OF_STUDY = ["1st Year", "2nd Year", "3rd Year", "4th Year", "Final Year", "Completed"] as const;
+
 const registerSchema = signupSchema
   .omit({ email: true })
-  .extend({ token: z.string().min(20, "This link isn't valid.").max(200) });
+  .extend({
+    token: z.string().min(20, "This link isn't valid.").max(200),
+    gender: z.enum(GENDERS, { errorMap: () => ({ message: "Select your gender" }) }),
+    dateOfBirth: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter your date of birth")
+      .refine((d) => !Number.isNaN(Date.parse(d)) && d >= "1900-01-01" && d <= new Date().toISOString().slice(0, 10), "Enter a valid date of birth"),
+    educationLevel: z.enum(EDUCATION_LEVELS, { errorMap: () => ({ message: "Select your education level" }) }),
+    schoolCollege: z.string().trim().min(1, "Enter your school or college name").max(150),
+    yearOfStudy: z.enum(YEARS_OF_STUDY, { errorMap: () => ({ message: "Select your year of study" }) }),
+  });
 
 const LINK_INVALID = "This link has expired or was already used. Please request a new one.";
 
@@ -537,10 +552,11 @@ export function registerPaymentRoutes(app: Express) {
         lastName: data.lastName,
         email: data.email,
         mobileNumber: data.mobileNumber.replace(/^(\+?91)/, ""),
-        dateOfBirth: "",
-        educationLevel: "",
-        schoolCollege: "",
-        yearOfStudy: "",
+        gender: data.gender,
+        dateOfBirth: data.dateOfBirth,
+        educationLevel: data.educationLevel,
+        schoolCollege: data.schoolCollege,
+        yearOfStudy: data.yearOfStudy,
         role: "student",
         tenantId: CHECKOUT_TENANT_ID,
       });
@@ -555,7 +571,14 @@ export function registerPaymentRoutes(app: Express) {
     "/api/checkout/orders",
     wrap(async (req, res) => {
       const user = requireUser(req);
-      const { slug } = z.object({ slug: z.string().min(1) }).parse(req.body);
+      const { slug, userId: shownUserId } = z.object({ slug: z.string().min(1), userId: z.number().int().optional() }).parse(req.body);
+      // Packages are bought by students only (the page already says so; this stops it being bypassed).
+      if (user.role !== "student") throw new HttpError(403, "Packages can only be bought with a student account. Please log out and sign in as the student.");
+      // The page tells us which account it is showing. If the login changed meanwhile (another tab, another
+      // person on the same browser), refuse rather than record the payment against a different account.
+      if (shownUserId !== undefined && shownUserId !== user.id) {
+        throw new HttpError(409, "Your login changed in another tab. Please refresh this page and check the account shown before paying.");
+      }
       const pkg = await getPackageBySlug(slug);
       if (!pkg || !isOnSale(pkg)) throw new HttpError(404, "This package isn't available right now.");
       if (user.tenantId !== pkg.tenantId) throw new HttpError(403, "This account can't buy this package.");
