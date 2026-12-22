@@ -17,7 +17,7 @@ const BRAND = "Aadi Technology";
 // Policy links in the footer point to sections of the landing page.
 // Fill in the landing page address (e.g. "https://www.aaditechnology.com") to show them.
 // Each section on the landing page needs a matching id (id="terms", id="privacy", id="refund").
-const LANDING_URL: string = "";
+const LANDING_URL: string = "https://aadicareerbridge.aaditechnology.com";
 const POLICY_LINKS = [
   { label: "Terms & Conditions", anchor: "terms" },
   { label: "Privacy Policy", anchor: "privacy" },
