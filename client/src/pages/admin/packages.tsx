@@ -11,7 +11,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { Copy, ExternalLink, Loader2, Package as PackageIcon, Pencil, Plus, Receipt } from "lucide-react";
+import { Copy, Download, ExternalLink, Loader2, Package as PackageIcon, Pencil, Plus, Receipt } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { exportTransactions, type ExportFormat } from "@/lib/export-transactions";
 import { useToast } from "@/hooks/use-toast";
 import DashboardLayout from "@/components/layout/dashboard-layout";
 import Header from "@/components/layout/header";
@@ -479,6 +481,27 @@ function OrdersTab({ search }: { search: string }) {
   const { page, pageSize, total, pageItems, setPage, setPageSize } = useClientPagination(filtered, 10);
   const paid = data.filter((o) => o.status === "paid" && inPeriod(o));
   const periodLabel = year === "all" ? "All years" : month === "all" ? year : monthLabel(`${year}-${month}`);
+  const { toast } = useToast();
+  const [exporting, setExporting] = useState(false);
+
+  // Exports every row that matches the current filters and search, not only the visible page.
+  const handleExport = async (format: ExportFormat) => {
+    if (filtered.length === 0) {
+      toast({ title: "Nothing to export", description: "No transactions match the current filters.", variant: "destructive" });
+      return;
+    }
+    const period = year === "all" ? "all-years" : month === "all" ? year : `${year}-${month}`;
+    const fileBase = `transactions-${period}${status === "all" ? "" : `-${status}`}`;
+    setExporting(true);
+    try {
+      await exportTransactions(filtered, format, fileBase);
+      toast({ title: "Export ready", description: `${filtered.length} transaction${filtered.length === 1 ? "" : "s"} saved as ${format === "csv" ? "CSV" : "Excel"}.` });
+    } catch {
+      toast({ title: "Export failed", description: "Could not create the file. Please try again.", variant: "destructive" });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (isLoading) return <Loader2 className="mx-auto my-10 h-8 w-8 animate-spin text-primary" />;
 
@@ -534,6 +557,18 @@ function OrdersTab({ search }: { search: string }) {
             <SelectItem value="refunded">Refunded</SelectItem>
           </SelectContent>
         </Select>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" disabled={exporting} title="Download the transactions that match the filters">
+              {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+              Export
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => handleExport("xlsx")}>Excel (.xlsx)</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => handleExport("csv")}>CSV (.csv)</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         </div>
       </div>
       <DataTable
