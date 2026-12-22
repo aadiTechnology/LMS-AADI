@@ -10,13 +10,14 @@
  * "success" from the browser.
  */
 import type { Express, Request, Response, NextFunction } from "express";
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "./db";
 import { hashPassword } from "./auth";
 import { storage } from "./storage";
-import { courses, enrollments, orders, packageCourses, packages, users, type Package } from "@shared/schema";
+import { MailNotConfiguredError, sendMail, verificationEmail } from "./mailer";
+import { courses, emailVerifications, enrollments, orders, packageCourses, packages, users, type Package } from "@shared/schema";
 
 const RZP_API = "https://api.razorpay.com/v1";
 const CHECKOUT_TENANT_ID = Number(process.env.CHECKOUT_TENANT_ID || 1);
@@ -114,6 +115,41 @@ const signupSchema = z.object({
     .regex(/^(\+?91)?[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number"),
   password: z.string().min(8, "Password must be at least 8 characters").max(100),
 });
+
+// --- Email sign-in links (checkout sign-up) ---------------------------------------------------------
+const LINK_MINUTES = 30;
+const LINK_MAX_PER_EMAIL = 3; // per 15 minutes
+const LINK_MAX_PER_IP = 10; // per 15 minutes
+const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+const ipHits = new Map<string, number[]>();
+
+/** Small in-memory limiter per IP (resets on restart; the per-email limit in the database is the strict one). */
+function tooManyFromIp(ip: string) {
+  const now = Date.now();
+  const recent = (ipHits.get(ip) ?? []).filter((t) => now - t < 15 * 60_000);
+  recent.push(now);
+  ipHits.set(ip, recent);
+  return recent.length > LINK_MAX_PER_IP;
+}
+
+/** Address used inside emails. Fixed by APP_BASE_URL in production so a forged Host header can't redirect the link. */
+function appBaseUrl(req: Request) {
+  const configured = process.env.APP_BASE_URL?.replace(/\/+$/, "");
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") throw new HttpError(503, "Email sign-up isn't set up yet. Please try again later.");
+  return `${req.protocol}://${req.get("host")}`;
+}
+
+const emailLinkSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(200),
+  slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Invalid package.").max(80),
+});
+
+const registerSchema = signupSchema
+  .omit({ email: true })
+  .extend({ token: z.string().min(20, "This link isn't valid.").max(200) });
+
+const LINK_INVALID = "This link has expired or was already used. Please request a new one.";
 
 function requireAdmin(req: Request) {
   const user = requireUser(req);
@@ -392,13 +428,93 @@ export function registerPaymentRoutes(app: Express) {
     }),
   );
 
-  /** Quick sign-up for buyers. Always creates a student; the email is the username. */
+  const emailTaken = async (email: string) => {
+    const [row] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.tenantId, CHECKOUT_TENANT_ID), or(eq(users.username, email), sql`lower(${users.email}) = ${email}`)))
+      .limit(1);
+    return !!row;
+  };
+
+  /** Step 1 of sign-up: emails a one-time link that proves the buyer owns the address. */
+  app.post(
+    "/api/checkout/email-link",
+    wrap(async (req, res) => {
+      if (req.isAuthenticated()) throw new HttpError(400, "You're already logged in.");
+      const { email, slug } = emailLinkSchema.parse(req.body);
+      if (tooManyFromIp(req.ip ?? "unknown")) throw new HttpError(429, "Too many requests. Please try again in a few minutes.");
+      if (await emailTaken(email)) throw new HttpError(409, "An account with this email already exists. Please log in instead.");
+
+      const since = new Date(Date.now() - 15 * 60_000);
+      const [{ n }] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(emailVerifications)
+        .where(and(eq(emailVerifications.email, email), gte(emailVerifications.createdAt, since)));
+      if (n >= LINK_MAX_PER_EMAIL) throw new HttpError(429, "A link was already sent. Please check your inbox and spam folder, or try again in a few minutes.");
+
+      const base = appBaseUrl(req);
+      const pkg = await getPackageBySlug(slug);
+      if (!pkg) throw new HttpError(404, "This package doesn't exist.");
+      const token = randomBytes(32).toString("base64url");
+      const now = new Date();
+      await db.insert(emailVerifications).values({
+        email,
+        tokenHash: hashToken(token),
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + LINK_MINUTES * 60_000),
+      });
+      const link = `${base}/checkout/${slug}?verify=${token}`;
+      try {
+        await sendMail({ to: email, ...verificationEmail(link, pkg?.name ?? null, LINK_MINUTES) });
+      } catch (err) {
+        if (err instanceof MailNotConfiguredError) throw new HttpError(503, "Email sign-up isn't set up yet. Please try again later.");
+        console.error("Could not send verification email:", err instanceof Error ? err.message : err);
+        throw new HttpError(502, "We couldn't send the email. Please try again in a moment.");
+      }
+      res.json({ sent: true });
+    }),
+  );
+
+  /** Step 2: the page asks whether the link in the URL is still valid. Does NOT use it up. */
+  app.get(
+    "/api/checkout/email-link/:token",
+    wrap(async (req, res) => {
+      const [row] = await db
+        .select({ email: emailVerifications.email })
+        .from(emailVerifications)
+        .where(
+          and(
+            eq(emailVerifications.tokenHash, hashToken(req.params.token)),
+            isNull(emailVerifications.usedAt),
+            gt(emailVerifications.expiresAt, new Date()),
+          ),
+        );
+      if (!row) throw new HttpError(410, LINK_INVALID);
+      res.json({ email: row.email });
+    }),
+  );
+
+  /** Step 3: creates the student account. The email comes from the link, never from the browser. */
   app.post(
     "/api/checkout/register",
     wrap(async (req, res) => {
       if (req.isAuthenticated()) throw new HttpError(400, "You're already logged in.");
-      const data = signupSchema.parse(req.body);
-      if (await storage.getUserByUsername(data.email)) {
+      const body = registerSchema.parse(req.body);
+      const [used] = await db
+        .update(emailVerifications)
+        .set({ usedAt: new Date() })
+        .where(
+          and(
+            eq(emailVerifications.tokenHash, hashToken(body.token)),
+            isNull(emailVerifications.usedAt),
+            gt(emailVerifications.expiresAt, new Date()),
+          ),
+        )
+        .returning({ email: emailVerifications.email });
+      if (!used) throw new HttpError(410, LINK_INVALID);
+      const data = { ...body, email: used.email };
+      if (await emailTaken(data.email)) {
         throw new HttpError(409, "An account with this email already exists. Please log in instead.");
       }
       const user = await storage.createUser({

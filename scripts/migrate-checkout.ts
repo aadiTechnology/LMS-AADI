@@ -90,6 +90,19 @@ const steps: [string, string][] = [
   ["orders by user", `CREATE INDEX IF NOT EXISTS orders_user_idx ON orders (user_id)`],
   ["orders by tenant + status", `CREATE INDEX IF NOT EXISTS orders_tenant_status_idx ON orders (tenant_id, status)`],
   ["enrollments.access_expires_at", `ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS access_expires_at TIMESTAMP`],
+  [
+    "email_verifications table (checkout email links)",
+    `CREATE TABLE IF NOT EXISTS email_verifications (
+      id SERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      expires_at TIMESTAMP NOT NULL,
+      used_at TIMESTAMP,
+      created_at TIMESTAMP NOT NULL DEFAULT now()
+    )`,
+  ],
+  ["email_verifications token unique", `CREATE UNIQUE INDEX IF NOT EXISTS email_verifications_token_uidx ON email_verifications (token_hash)`],
+  ["email_verifications by email", `CREATE INDEX IF NOT EXISTS email_verifications_email_idx ON email_verifications (email, created_at)`],
 ];
 
 const client = await pool.connect();

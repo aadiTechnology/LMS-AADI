@@ -598,6 +598,26 @@ export const insertOrderSchema = createInsertSchema(orders)
 export type InsertOrder = z.infer<typeof insertOrderSchema>;
 export type Order = typeof orders.$inferSelect;
 
+/**
+ * One-time email sign-in links for checkout sign-up. Only a SHA-256 hash of the token is stored,
+ * so a database leak can't be used to verify an email. A link works once and expires.
+ */
+export const emailVerifications = pgTable(
+  "email_verifications",
+  {
+    id: serial("id").primaryKey(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    usedAt: timestamp("used_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    tokenHashUnique: uniqueIndex("email_verifications_token_uidx").on(table.tokenHash),
+    emailIdx: index("email_verifications_email_idx").on(table.email, table.createdAt),
+  })
+);
+
 // Session table for connect-pg-simple (keeps Drizzle Kit from dropping or renaming it)
 export const session = pgTable("session", {
   sid: text("sid").primaryKey(),

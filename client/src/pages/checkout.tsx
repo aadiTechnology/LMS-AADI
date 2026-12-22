@@ -165,12 +165,58 @@ function PackageSummary({ pkg }: { pkg: PublicPackage }) {
   );
 }
 
-function AuthBox() {
+// Sign-up steps: type email -> "sent" (check inbox) -> link opened: "checking" -> "details" (name, phone, password).
+type SignupStep = "email" | "sent" | "checking" | "details" | "invalid";
+
+function AuthBox({ slug }: { slug: string }) {
   const [tab, setTab] = useState("signup");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", mobileNumber: "", password: "" });
+  const [step, setStep] = useState<SignupStep>("email");
+  const [email, setEmail] = useState("");
+  const [token, setToken] = useState("");
+  const [form, setForm] = useState({ firstName: "", lastName: "", mobileNumber: "", password: "", confirm: "" });
   const [login, setLogin] = useState({ username: "", password: "" });
+
+  // Opened from the emailed link (?verify=...): check it, then remove it from the address bar so it
+  // isn't left in browser history or sent to other sites in the Referer header.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("verify");
+    if (!t) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    setStep("checking");
+    apiRequest("GET", `/api/checkout/email-link/${encodeURIComponent(t)}`)
+      .then((r) => r.json())
+      .then((d: { email: string }) => {
+        setToken(t);
+        setEmail(d.email);
+        setStep("details");
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "This link isn't valid.");
+        setStep("invalid");
+      });
+  }, []);
+
+  const sendLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await apiRequest("POST", "/api/checkout/email-link", { email, slug });
+      setStep("sent");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const goToLogin = () => {
+    setLogin({ username: email.trim(), password: "" });
+    setError(null);
+    setTab("login");
+  };
 
   const done = async (res: Response) => {
     queryClient.setQueryData(["/api/user"], await res.json());
@@ -181,8 +227,11 @@ function AuthBox() {
     setError(null);
     setBusy(true);
     try {
-      if (kind === "signup") await done(await apiRequest("POST", "/api/checkout/register", form));
-      else {
+      if (kind === "signup") {
+        if (form.password !== form.confirm) throw new Error("The two passwords don't match.");
+        const { confirm: _confirm, ...details } = form;
+        await done(await apiRequest("POST", "/api/checkout/register", { ...details, token }));
+      } else {
         // Usernames are case-sensitive on the server. Try exactly what was typed first
         // (e.g. "GayatriK26"), then the lower-case form (accounts made at checkout use a lower-case email).
         const typed = login.username.trim();
@@ -221,19 +270,63 @@ function AuthBox() {
             <TabsTrigger value="login">I have an account</TabsTrigger>
           </TabsList>
           <TabsContent value="signup">
-            <form className="space-y-3" onSubmit={(e) => submit(e, "signup")}>
-              <div className="grid grid-cols-2 gap-3">
-                {field("firstName", "First name", "text", "given-name")}
-                {field("lastName", "Last name", "text", "family-name")}
+            {step === "checking" && <Loader2 className="mx-auto my-8 h-6 w-6 animate-spin text-primary" />}
+
+            {(step === "email" || step === "invalid") && (
+              <form className="space-y-3" onSubmit={sendLink}>
+                {step === "invalid" && error && <p className="text-sm text-destructive">{error}</p>}
+                <div className="space-y-1">
+                  <Label htmlFor="signup-email">Your email</Label>
+                  <Input id="signup-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">We'll email you a link to verify it. No password needed yet.</p>
+                </div>
+                {step === "email" && error && (
+                  <p className="text-sm text-destructive">
+                    {error}{" "}
+                    {/log in instead/i.test(error) && (
+                      <button type="button" className="font-medium underline" onClick={goToLogin}>
+                        Log in
+                      </button>
+                    )}
+                  </p>
+                )}
+                <Button type="submit" className="w-full" disabled={busy}>
+                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Send verification link
+                </Button>
+              </form>
+            )}
+
+            {step === "sent" && (
+              <div className="space-y-3 text-sm">
+                <p className="font-medium">Check your email</p>
+                <p className="text-muted-foreground">
+                  We sent a link to <b className="text-foreground">{email}</b>. Open it to continue. It works once and expires in 30 minutes.
+                  Not there? Look in your spam folder.
+                </p>
+                <Button type="button" variant="outline" className="w-full" onClick={() => { setError(null); setStep("email"); }}>
+                  Use a different email or resend
+                </Button>
               </div>
-              {field("email", "Email", "email", "email")}
-              {field("mobileNumber", "WhatsApp number", "tel", "tel")}
-              {field("password", "Create password (min 8 characters)", "password", "new-password")}
-              {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button type="submit" className="w-full" disabled={busy}>
-                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Create account & continue
-              </Button>
-            </form>
+            )}
+
+            {step === "details" && (
+              <form className="space-y-3" onSubmit={(e) => submit(e, "signup")}>
+                <p className="rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-800">
+                  Email verified: <b>{email}</b>
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  {field("firstName", "First name", "text", "given-name")}
+                  {field("lastName", "Last name", "text", "family-name")}
+                </div>
+                {field("mobileNumber", "WhatsApp number", "tel", "tel")}
+                {field("password", "Create password (min 8 characters)", "password", "new-password")}
+                {field("confirm", "Confirm password", "password", "new-password")}
+                {error && <p className="text-sm text-destructive">{error}</p>}
+                <Button type="submit" className="w-full" disabled={busy}>
+                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Create account & continue
+                </Button>
+              </form>
+            )}
           </TabsContent>
           <TabsContent value="login">
             <form className="space-y-3" onSubmit={(e) => submit(e, "login")}>
@@ -380,7 +473,7 @@ export function CheckoutPage() {
     <Shell>
       <div className="grid gap-6 md:grid-cols-[1.2fr_1fr]">
         <PackageSummary pkg={pkg} />
-        <div>{user ? <PayBox pkg={pkg} /> : <AuthBox />}</div>
+        <div>{user ? <PayBox pkg={pkg} /> : <AuthBox slug={pkg.slug} />}</div>
       </div>
     </Shell>
   );
