@@ -177,7 +177,7 @@ function AuthBox({ slug }: { slug: string }) {
   const [token, setToken] = useState("");
   const [form, setForm] = useState({
     firstName: "", lastName: "", mobileNumber: "",
-    gender: "", dateOfBirth: "", educationLevel: "", schoolCollege: "", yearOfStudy: "",
+    gender: "", dateOfBirth: "",
     password: "", confirm: "",
   });
   const [login, setLogin] = useState({ username: "", password: "" });
@@ -352,10 +352,6 @@ function AuthBox({ slug }: { slug: string }) {
                   {choice("gender", "Gender", ["Male", "Female", "Other", "Prefer not to say"], "Select")}
                   {field("dateOfBirth", "Date of birth", "date", "bday")}
                 </div>
-                <p className="border-b pb-1 pt-2 text-sm font-semibold text-primary">Academic details</p>
-                {choice("educationLevel", "Education level", ["10th", "12th", "Diploma", "Graduate", "Postgraduate"], "Select your education level")}
-                {field("schoolCollege", "School / College name")}
-                {choice("yearOfStudy", "Year of study", ["1st Year", "2nd Year", "3rd Year", "4th Year", "Final Year", "Completed"], "Select your year of study")}
                 {field("password", "Create password (min 8 characters)", "password", "new-password")}
                 {field("confirm", "Confirm password", "password", "new-password")}
                 {error && <p className="text-sm text-destructive">{error}</p>}

@@ -147,8 +147,6 @@ const emailLinkSchema = z.object({
 
 // Same choices as the main LMS registration form (client/src/pages/auth-page.tsx).
 const GENDERS = ["Male", "Female", "Other", "Prefer not to say"] as const;
-const EDUCATION_LEVELS = ["10th", "12th", "Diploma", "Graduate", "Postgraduate"] as const;
-const YEARS_OF_STUDY = ["1st Year", "2nd Year", "3rd Year", "4th Year", "Final Year", "Completed"] as const;
 
 const registerSchema = signupSchema
   .omit({ email: true })
@@ -159,9 +157,6 @@ const registerSchema = signupSchema
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter your date of birth")
       .refine((d) => !Number.isNaN(Date.parse(d)) && d >= "1900-01-01" && d <= new Date().toISOString().slice(0, 10), "Enter a valid date of birth"),
-    educationLevel: z.enum(EDUCATION_LEVELS, { errorMap: () => ({ message: "Select your education level" }) }),
-    schoolCollege: z.string().trim().min(1, "Enter your school or college name").max(150),
-    yearOfStudy: z.enum(YEARS_OF_STUDY, { errorMap: () => ({ message: "Select your year of study" }) }),
   });
 
 const LINK_INVALID = "This link has expired or was already used. Please request a new one.";
@@ -554,9 +549,9 @@ export function registerPaymentRoutes(app: Express) {
         mobileNumber: data.mobileNumber.replace(/^(\+?91)/, ""),
         gender: data.gender,
         dateOfBirth: data.dateOfBirth,
-        educationLevel: data.educationLevel,
-        schoolCollege: data.schoolCollege,
-        yearOfStudy: data.yearOfStudy,
+        educationLevel: "", // academic details are not asked at checkout
+        schoolCollege: "",
+        yearOfStudy: "",
         role: "student",
         tenantId: CHECKOUT_TENANT_ID,
       });
