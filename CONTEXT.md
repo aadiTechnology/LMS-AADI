@@ -77,3 +77,4 @@ Read this first in a new session. Append a dated entry under **Log** after each 
 - 2026-12-23: Transactions tab + export now also list "Registered, not paid" (checkout sign-ups via email link with no order; GET /api/admin/orders). Package not recorded for them. Sign-ups made before the email-link flow are not listed. 
 - 2026-12-23: Removed academic details (education level, school, year) from checkout sign-up at user request; gender + DOB stay.
 - 2026-12-23: Full re-test passed locally (25 server checks, status filter, CSV/XLSX). Staging runs the pre-8c994f7 version until 8c994f7 + 94f212e are pushed and redeployed. Live LMS has no checkout yet.
+- 2026-12-23: Logout on /checkout/<slug> now stays on checkout (reload) instead of /auth (use-auth.tsx).

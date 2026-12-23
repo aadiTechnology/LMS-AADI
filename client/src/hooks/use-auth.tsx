@@ -153,6 +153,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await apiRequest("POST", "/api/logout");
     },
     onSuccess: () => {
+      // On a package checkout page ("Log out" / "Not you?"), stay there so the buyer gets the checkout
+      // email sign-up, not the main LMS login. A reload clears everything from the previous account.
+      if (/^\/checkout\/(?!success)/.test(window.location.pathname)) {
+        window.location.reload();
+        return;
+      }
       queryClient.clear();
       queryClient.setQueryData(["/api/user"], null);
       setLocation("/auth");
