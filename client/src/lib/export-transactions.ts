@@ -22,6 +22,7 @@ const STATUS_LABEL: Record<string, string> = {
   created: "Not completed",
   failed: "Failed",
   refunded: "Refunded",
+  registered: "Registered, not paid",
 };
 
 const HEADERS = [
@@ -49,13 +50,13 @@ function fmt(d: string | null): string {
 
 function toRows(orders: ExportOrder[]): (string | number)[][] {
   return orders.map((o) => [
-    o.id,
+    o.status === "registered" ? "" : o.id,
     fmt(o.paidAt ?? o.createdAt),
     `${o.firstName} ${o.lastName}`.trim(),
     o.email,
     o.mobileNumber,
     o.packageName,
-    o.amount,
+    o.status === "registered" ? "" : o.amount,
     STATUS_LABEL[o.status] ?? o.status,
     o.paymentMethod ?? "",
     o.razorpayPaymentId ?? "",

@@ -12,7 +12,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import { db } from "./db";
 import { hashPassword } from "./auth";
 import { storage } from "./storage";
@@ -806,7 +806,46 @@ export function registerPaymentRoutes(app: Express) {
         .where(eq(orders.tenantId, admin.tenantId))
         .orderBy(desc(orders.createdAt))
         .limit(1000);
-      res.json(rows.map(({ amountPaise, ...o }) => ({ ...o, amount: amountPaise / 100 })));
+
+      // Buyers who finished the checkout sign-up but never clicked Pay have no order. List them too, so the
+      // admin can follow up. A used email link marks a checkout sign-up (and gives the date they registered).
+      const signups = await db
+        .select({
+          buyerId: users.id,
+          firstName: users.firstName,
+          lastName: users.lastName,
+          email: users.email,
+          mobileNumber: users.mobileNumber,
+          registeredAt: emailVerifications.usedAt,
+        })
+        .from(emailVerifications)
+        .innerJoin(users, eq(users.username, emailVerifications.email))
+        .where(
+          and(
+            eq(users.tenantId, admin.tenantId),
+            eq(users.role, "student"),
+            isNotNull(emailVerifications.usedAt),
+            notExists(db.select({ id: orders.id }).from(orders).where(eq(orders.userId, users.id))),
+          ),
+        )
+        .orderBy(desc(emailVerifications.usedAt))
+        .limit(1000);
+      const unpaid = Array.from(new Map(signups.map((s) => [s.buyerId, s])).values()).map(({ registeredAt, ...u }) => ({
+        ...u,
+        id: -u.buyerId, // not an order; negative so it never clashes with an order id
+        status: "registered",
+        packageName: "",
+        amount: 0,
+        paymentMethod: null,
+        razorpayPaymentId: null,
+        failureReason: null,
+        accessExpiresAt: null,
+        paidAt: null,
+        createdAt: registeredAt!,
+      }));
+
+      const paidRows = rows.map(({ amountPaise, ...o }) => ({ ...o, amount: amountPaise / 100 }));
+      res.json([...paidRows, ...unpaid].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)));
     }),
   );
 

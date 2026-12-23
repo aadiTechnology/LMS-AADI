@@ -45,7 +45,7 @@ type AdminPackage = {
 
 type AdminOrder = {
   id: number;
-  status: "created" | "paid" | "failed" | "refunded";
+  status: "created" | "paid" | "failed" | "refunded" | "registered"; // "registered": signed up at checkout, never clicked Pay
   packageName: string;
   amount: number;
   paymentMethod: string | null;
@@ -95,6 +95,7 @@ const ORDER_STATUS: Record<AdminOrder["status"], { label: string; className: str
   created: { label: "Not completed", className: "border-slate-200 bg-slate-100 text-slate-700" },
   failed: { label: "Failed", className: "border-red-200 bg-red-100 text-red-800" },
   refunded: { label: "Refunded", className: "border-amber-200 bg-amber-100 text-amber-800" },
+  registered: { label: "Registered, not paid", className: "border-blue-200 bg-blue-100 text-blue-800" },
 };
 
 type FormState = {
@@ -555,6 +556,7 @@ function OrdersTab({ search }: { search: string }) {
             <SelectItem value="failed">Failed</SelectItem>
             <SelectItem value="created">Not completed</SelectItem>
             <SelectItem value="refunded">Refunded</SelectItem>
+            <SelectItem value="registered">Registered, not paid</SelectItem>
           </SelectContent>
         </Select>
         <DropdownMenu>
@@ -608,11 +610,11 @@ function OrdersTab({ search }: { search: string }) {
                 </p>
               </TableCell>
               <TableCell className="text-[15px]">
-                {o.packageName}
-                <p className="text-xs text-muted-foreground">Order #{o.id}</p>
+                {o.packageName || "—"}
+                {o.status !== "registered" && <p className="text-xs text-muted-foreground">Order #{o.id}</p>}
               </TableCell>
               <TableCell className="text-[15px]">
-                {inr(o.amount)}
+                {o.status === "registered" ? "—" : inr(o.amount)}
                 {o.paymentMethod && <p className="text-xs capitalize text-muted-foreground">{o.paymentMethod}</p>}
               </TableCell>
               <TableCell>
